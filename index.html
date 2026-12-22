@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Feedback Form</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f1ec;color:#262220;line-height:1.45}
+main{max-width:680px;margin:auto;padding:16px}
+header{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+h1{margin:0;font-size:1.5rem}
+section{background:#fff;border:1px solid #ddd5ca;border-radius:10px;margin:16px 0;overflow:hidden}
+h2{margin:0;padding:10px 16px;background:#3b342f;color:#fff;font-size:1.05rem}
+.in{padding:16px}
+label.f{display:block;margin-bottom:12px;font-weight:600}
+input:not([type=radio],[type=checkbox]),select,textarea{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;border:1px solid #b9afa3;border-radius:6px;background:#fff}
+fieldset{border:0;padding:0;margin:0 0 20px}
+legend{font-weight:600;margin-bottom:8px;padding:0}
+.scale{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #b9afa3;border-radius:8px;overflow:hidden}
+.scale label{position:relative;display:flex}
+.scale label+label{border-left:1px solid #b9afa3}
+.scale input{position:absolute;opacity:0}
+.scale span{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:10px 4px;font-size:.85rem;cursor:pointer}
+.scale input:checked+span{background:#a84b0c;color:#fff;font-weight:600}
+.scale input:focus-visible+span{outline:3px solid #1d4ed8;outline-offset:-3px}
+@media(max-width:520px){.scale{grid-template-columns:1fr}.scale label+label{border-left:0;border-top:1px solid #b9afa3}}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 16px}
+.checks label{display:flex;gap:10px;align-items:flex-start;padding:6px 0;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:#a84b0c}
+button{font:inherit;padding:10px 16px;border:1px solid #3b342f;border-radius:6px;background:#fff;cursor:pointer}
+#send{width:100%;background:#a84b0c;border-color:#a84b0c;color:#fff;font-weight:600;padding:14px}
+#help{border-left:4px solid #b91c1c;padding:8px 12px;background:#fef2f2}
+#lang{width:auto}
+</style>
+<body><main>
+<header><div><h1 data-u="title"></h1><div data-u="intro"></div></div>
+<select id="lang" aria-label="Language"><option value="0">English</option><option value="1">हिन्दी</option><option value="2">ಕನ್ನಡ</option><option value="3">தமிழ்</option><option value="4">తెలుగు</option></select></header>
+<form id="f"></form>
+<p id="msg" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let F, blob=null, recorder=null, L=0;
+const u=k=>`<span data-u="${k}"></span>`, tr=(g,k)=>`<span data-g="${g}" data-k="${k}"></span>`;
+const section=(title,body)=>`<section><h2>${title}</h2><div class="in">${body}</div></section>`;
+const field=([k,type,req],g,i)=>`<label class="f">${tr(g,i)}<input name="${k}" type="${type}" ${req?"required":""} maxlength="100" ${type=="number"?'min="1"':""}></label>`;
+const checks=(name,keys,g)=>`<div class="checks">${keys.map(k=>`<label><input type="checkbox" name="${name}" value="${k}">${tr(g,k)}</label>`).join("")}</div>`;
+const set=(legend,body)=>`<fieldset><legend>${legend}</legend>${body}</fieldset>`;
+const area=(name,label)=>`<label class="f">${label}<textarea name="${name}" rows="2" maxlength="2000"></textarea></label>`;
+function label(g,k){
+  if(g=="text"||g=="dsy")return F[g][k][3][L];
+  if(g=="don")return F.donations[k][0][L];
+  if(g=="item")return Object.assign({},...F.donations.map(d=>d[1]))[k][L];
+  return F[g][k][L];
+}
+function build(){
+  const details=`<label class="f">${u("course")}<select name="course" id="course" required><option value=""></option>${F.courses.map(c=>`<option>${c.replace(/&/g,"&amp;")}</option>`).join("")}</select></label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
+  const ratings=Object.keys(F.ratings).map(k=>set(tr("ratings",k),`<div class="scale">${F.scale.map((s,i)=>`<label><input type="radio" name="${k}" value="${5-i}" required><span data-g="scale" data-k="${i}"></span></label>`).join("")}</div>`+area(k+"_remark",u("remarks")))).join("");
+  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><p><button type="button" id="rec"></button></p><audio id="play" controls hidden></audio>`;
+  const issues=Object.keys(F.issues);
+  const program=set(tr("q","had"),checks("had",issues,"issues"))+set(tr("q","reduced"),checks("reduced",issues,"issues"))+`<p id="help" hidden>${u("help")}</p>`;
+  const seva=`<div class="checks"><label><input type="checkbox" name="willing" value="yes">${tr("q","willing")}</label></div><br>`+set(tr("q","skills"),checks("skills",Object.keys(F.skills),"skills")+`<input name="skill_other" maxlength="200">`);
+  const donation=`<p>${u("contribute")}</p>`+F.donations.map((d,i)=>set(tr("don",i),checks("donations",Object.keys(d[1]),"item"))).join("")+`<p><b>${u("or")}</b></p>`+F.dsy.map((x,i)=>field(x,"dsy",i)).join("");
+  const programs=set(tr("q","programs"),checks("programs",Object.keys(F.programs),"programs")+`<input name="program_other" maxlength="200">`);
+  $("f").innerHTML=section(u("details"),details)+section(u("experience"),ratings)+section(u("feedback"),feedback)+section(u("program"),program)+section(u("seva"),seva)+section(u("donation"),donation+programs)+`<button id="send">${u("send")}</button>`;
+  $("rec").onclick=record;
+}
+function translate(){
+  L=+$("lang").value;
+  document.documentElement.lang=["en","hi","kn","ta","te"][L];
+  document.querySelectorAll("[data-u]").forEach(e=>e.textContent=F.ui[e.dataset.u][L]);
+  document.querySelectorAll("[data-g]").forEach(e=>e.textContent=label(e.dataset.g,e.dataset.k));
+  $("course").options[0].textContent=F.ui.choose[L];
+  $("rec").textContent=F.ui[recorder?"stop":"record"][L];
+}
+async function record(){
+  if(recorder){recorder.stop();return}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true}), parts=[];
+    recorder=new MediaRecorder(stream,{audioBitsPerSecond:32000});
+    const limit=setTimeout(()=>recorder&&recorder.stop(),120000);
+    recorder.ondataavailable=e=>parts.push(e.data);
+    recorder.onstop=()=>{
+      clearTimeout(limit);
+      blob=new Blob(parts,{type:recorder.mimeType});
+      $("play").src=URL.createObjectURL(blob);$("play").hidden=false;
+      stream.getTracks().forEach(x=>x.stop());recorder=null;translate();
+    };
+    recorder.start();translate();
+  }catch(e){alert("Microphone not available")}
+}
+$("lang").onchange=translate;
+$("f").onchange=()=>{$("help").hidden=!$("f").querySelector('[name=had][value=suicidal]').checked};
+$("f").onsubmit=async ev=>{
+  ev.preventDefault();
+  if(recorder){recorder.stop();return}
+  const fd=new FormData($("f")), answers={};
+  for(const [k,v] of fd){
+    if(["had","reduced","skills","programs","willing","donations"].includes(k))(answers[k]??=[]).push(v);
+    else answers[k]=k in F.ratings?+v:v;
+  }
+  delete answers.course;
+  const body=new FormData();
+  body.append("course",$("course").value);body.append("lang",document.documentElement.lang);
+  body.append("answers",JSON.stringify(answers));
+  if(blob)body.append("audio",blob,"voice");
+  $("send").disabled=true;
+  try{
+    const r=await fetch("/api/feedback",{method:"POST",body});
+    if(!r.ok)throw 0;
+    $("f").reset();blob=null;$("play").hidden=true;$("help").hidden=true;$("msg").textContent=F.ui.thanks[L];
+  }catch(e){$("msg").textContent=F.ui.error[L]}
+  $("send").disabled=false;
+};
+fetch("/api/form").then(r=>r.json()).then(d=>{F=d;build();translate()});
+</script>
+</body>
+</html>
