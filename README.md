@@ -14,3 +14,6 @@ Form: http://localhost:8000   Dashboard: http://localhost:8000/admin (any userna
 
 ## Not built yet
 Speech-to-text and translation to English, offline saving, spam limits, comment status tracking.
+
+# ashram-feedback
+A multilingual and voice integrated feedback form for participants and candidates form different languages and helps in some different cases 
