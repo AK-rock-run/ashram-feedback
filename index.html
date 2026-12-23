@@ -39,7 +39,8 @@ button{font:inherit;padding:10px 16px;border:1px solid #3b342f;border-radius:6px
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let F, blob=null, recorder=null, L=0;
+let F, blob=null, recorder=null, L=0, vTouched=false;
+const LC=["en","hi","kn","ta","te"];
 const u=k=>`<span data-u="${k}"></span>`, tr=(g,k)=>`<span data-g="${g}" data-k="${k}"></span>`;
 const section=(title,body)=>`<section><h2>${title}</h2><div class="in">${body}</div></section>`;
 const field=([k,type,req],g,i)=>`<label class="f">${tr(g,i)}<input name="${k}" type="${type}" ${req?"required":""} maxlength="100" ${type=="number"?'min="1"':""}></label>`;
@@ -55,7 +56,7 @@ function label(g,k){
 function build(){
   const details=`<label class="f">${u("course")}<select name="course" id="course" required><option value=""></option>${F.courses.map(c=>`<option>${c.replace(/&/g,"&amp;")}</option>`).join("")}</select></label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
   const ratings=Object.keys(F.ratings).map(k=>set(tr("ratings",k),`<div class="scale">${F.scale.map((s,i)=>`<label><input type="radio" name="${k}" value="${5-i}" required><span data-g="scale" data-k="${i}"></span></label>`).join("")}</div>`+area(k+"_remark",u("remarks")))).join("");
-  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><p><button type="button" id="rec"></button></p><audio id="play" controls hidden></audio>`;
+  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><label class="f">${u("voice_lang")}<select name="voice_lang" id="vlang">${["English","हिन्दी","ಕನ್ನಡ","தமிழ்","తెలుగు"].map((n,i)=>`<option value="${LC[i]}">${n}</option>`).join("")}</select></label><p>${u("voice_hint")}</p><p><button type="button" id="rec"></button></p><audio id="play" controls hidden></audio>`;
   const issues=Object.keys(F.issues);
   const program=set(tr("q","had"),checks("had",issues,"issues"))+set(tr("q","reduced"),checks("reduced",issues,"issues"))+`<p id="help" hidden>${u("help")}</p>`;
   const seva=`<div class="checks"><label><input type="checkbox" name="willing" value="yes">${tr("q","willing")}</label></div><br>`+set(tr("q","skills"),checks("skills",Object.keys(F.skills),"skills")+`<input name="skill_other" maxlength="200">`);
@@ -66,10 +67,11 @@ function build(){
 }
 function translate(){
   L=+$("lang").value;
-  document.documentElement.lang=["en","hi","kn","ta","te"][L];
+  document.documentElement.lang=LC[L];
   document.querySelectorAll("[data-u]").forEach(e=>e.textContent=F.ui[e.dataset.u][L]);
   document.querySelectorAll("[data-g]").forEach(e=>e.textContent=label(e.dataset.g,e.dataset.k));
   $("course").options[0].textContent=F.ui.choose[L];
+  if(!vTouched)$("vlang").value=LC[L];
   $("rec").textContent=F.ui[recorder?"stop":"record"][L];
 }
 async function record(){
@@ -107,11 +109,17 @@ $("f").onsubmit=async ev=>{
   try{
     const r=await fetch("/api/feedback",{method:"POST",body});
     if(!r.ok)throw 0;
-    $("f").reset();blob=null;$("play").hidden=true;$("help").hidden=true;$("msg").textContent=F.ui.thanks[L];
+    $("f").reset();blob=null;vTouched=false;translate();$("play").hidden=true;$("help").hidden=true;$("msg").textContent=F.ui.thanks[L];
   }catch(e){$("msg").textContent=F.ui.error[L]}
   $("send").disabled=false;
 };
-fetch("/api/form").then(r=>r.json()).then(d=>{F=d;build();translate()});
+fetch("/api/form").then(r=>r.json()).then(d=>{
+  F=d;build();
+  $("vlang").onchange=()=>vTouched=true;
+  const c=new URLSearchParams(location.search).get("course");
+  if(c&&F.courses.includes(c))$("course").value=c;
+  translate();
+});
 </script>
 </body>
 </html>

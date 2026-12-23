@@ -1,0 +1,9 @@
+# Only for the translation worker (worker.py). Use Python 3.11 or 3.12, and install ffmpeg.
+# Versions below are not tested with the real models yet: if a model fails to load, send me the error.
+torch
+torchaudio
+transformers==4.46.3
+sentencepiece
+numpy
+onnxruntime
+IndicTransToolkit

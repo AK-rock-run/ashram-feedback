@@ -15,5 +15,23 @@ Form: http://localhost:8000   Dashboard: http://localhost:8000/admin (any userna
 ## Not built yet
 Speech-to-text and translation to English, offline saving, spam limits, comment status tracking.
 
-# ashram-feedback
-A multilingual and voice integrated feedback form for participants and candidates form different languages and helps in some different cases 
+## Translation worker
+worker.py turns voice messages into text and translates comments to English. It uses the same
+database as the form, and the dashboard shows the English next to the original.
+
+- Needs Python 3.11/3.12, ffmpeg and `pip install -r requirements-worker.txt` (big download, a few GB).
+- Test the plumbing without models: `FAKE=1 python worker.py --once`
+- Test the real models: `python worker.py --try-text "खाना बहुत अच्छा था" --lang hi`
+  and `python worker.py --try-audio recording.webm --lang hi`
+- Keep it running: `python worker.py`
+- Text mostly in English letters is treated as English and not translated (Hinglish typed in English letters stays as is).
+- The IndicConformer model may need you to accept its terms on huggingface.co and log in first.
+
+## Dashboard (/admin)
+- Each response has a status (New / In progress / Done); filter by course and status.
+- Anyone who ticked suicidal tendency stays in the red follow-up box until marked Done.
+- "Download for Excel (CSV)" exports the current filter, with English translations.
+- "QR codes to print": one code for the form and one per course (opens with the course chosen).
+  Set PUBLIC_URL (for example https://feedback.yourashram.org) on the server so the codes carry the right address.
+- Voice: people choose the language they will speak. The worker uses the rnnt decoder
+  (set ASR_DECODER=ctc to switch back) and marks doubtful transcripts "Needs review".
