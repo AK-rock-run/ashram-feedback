@@ -11,7 +11,9 @@ h1{margin:0;font-size:1.5rem}
 section{background:#fff;border:1px solid #ddd5ca;border-radius:10px;margin:16px 0;overflow:hidden}
 h2{margin:0;padding:10px 16px;background:#3b342f;color:#fff;font-size:1.05rem}
 .in{padding:16px}
-label.f{display:block;margin-bottom:12px;font-weight:600}
+label.f{display:block;position:relative;margin-bottom:12px;font-weight:600}
+label.f>.t{display:inline-block;max-width:calc(100% - 44px)}
+label.f>.spk{position:absolute;top:-6px;right:0}
 input:not([type=radio],[type=checkbox]),select,textarea{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;border:1px solid #b9afa3;border-radius:6px;background:#fff}
 fieldset{border:0;padding:0;margin:0 0 20px}
 legend{font-weight:600;margin-bottom:8px;padding:0}
@@ -30,9 +32,15 @@ button{font:inherit;padding:10px 16px;border:1px solid #3b342f;border-radius:6px
 #send{width:100%;background:#a84b0c;border-color:#a84b0c;color:#fff;font-weight:600;padding:14px}
 #help{border-left:4px solid #b91c1c;padding:8px 12px;background:#fef2f2}
 #lang{width:auto}
+.spk{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;margin-left:8px;border-radius:50%;vertical-align:middle;flex:none;color:#3b342f}
+.spk svg{width:18px;height:18px;fill:currentColor}
+.spk.on{background:#a84b0c;border-color:#a84b0c;color:#fff}
+h2 .spk{background:transparent;color:#fff;border-color:#fff}
+h2 .spk.on{background:#fff;color:#3b342f}
+legend .spk{margin-left:6px}
 </style>
 <body><main>
-<header><div><h1 data-u="title"></h1><div data-u="intro"></div></div>
+<header><div><h1 data-u="title"></h1><div><span data-u="intro"></span><span id="introbtn"></span></div></div>
 <select id="lang" aria-label="Language"><option value="0">English</option><option value="1">हिन्दी</option><option value="2">ಕನ್ನಡ</option><option value="3">தமிழ்</option><option value="4">తెలుగు</option></select></header>
 <form id="f"></form>
 <p id="msg" role="status"></p>
@@ -42,11 +50,14 @@ const $=id=>document.getElementById(id);
 let F, blob=null, recorder=null, L=0, vTouched=false;
 const LC=["en","hi","kn","ta","te"];
 const u=k=>`<span data-u="${k}"></span>`, tr=(g,k)=>`<span data-g="${g}" data-k="${k}"></span>`;
-const section=(title,body)=>`<section><h2>${title}</h2><div class="in">${body}</div></section>`;
-const field=([k,type,req],g,i)=>`<label class="f">${tr(g,i)}<input name="${k}" type="${type}" ${req?"required":""} maxlength="100" ${type=="number"?'min="1"':""}></label>`;
+const ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>';
+const sp=read=>`<button type="button" class="spk" data-read="${read}">${ICON}</button>`;
+const section=(title,body,read)=>`<section><h2>${title}${read?sp(read):""}</h2><div class="in">${body}</div></section>`;
+const field=([k,type,req],g,i)=>`<label class="f"><span class="t">${tr(g,i)}</span><input name="${k}" type="${type}" ${req?"required":""} maxlength="100" ${type=="number"?'min="1"':""}>${sp(g+":"+i)}</label>`;
 const checks=(name,keys,g)=>`<div class="checks">${keys.map(k=>`<label><input type="checkbox" name="${name}" value="${k}">${tr(g,k)}</label>`).join("")}</div>`;
-const set=(legend,body)=>`<fieldset><legend>${legend}</legend>${body}</fieldset>`;
-const area=(name,label)=>`<label class="f">${label}<textarea name="${name}" rows="2" maxlength="2000"></textarea></label>`;
+const set=(legend,body,read)=>`<fieldset><legend>${legend}${read?sp(read):""}</legend>${body}</fieldset>`;
+const area=(name,label,read)=>`<label class="f"><span class="t">${label}</span><textarea name="${name}" rows="2" maxlength="2000"></textarea>${read?sp(read):""}</label>`;
+const toks=(g,keys)=>keys.map(k=>g+":"+k).join(",");
 function label(g,k){
   if(g=="text"||g=="dsy")return F[g][k][3][L];
   if(g=="don")return F.donations[k][0][L];
@@ -54,16 +65,17 @@ function label(g,k){
   return F[g][k][L];
 }
 function build(){
-  const details=`<label class="f">${u("course")}<select name="course" id="course" required><option value=""></option>${F.courses.map(c=>`<option>${c.replace(/&/g,"&amp;")}</option>`).join("")}</select></label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
-  const ratings=Object.keys(F.ratings).map(k=>set(tr("ratings",k),`<div class="scale">${F.scale.map((s,i)=>`<label><input type="radio" name="${k}" value="${5-i}" required><span data-g="scale" data-k="${i}"></span></label>`).join("")}</div>`+area(k+"_remark",u("remarks")))).join("");
-  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><label class="f">${u("voice_lang")}<select name="voice_lang" id="vlang">${["English","हिन्दी","ಕನ್ನಡ","தமிழ்","తెలుగు"].map((n,i)=>`<option value="${LC[i]}">${n}</option>`).join("")}</select></label><p>${u("voice_hint")}</p><p><button type="button" id="rec"></button></p><audio id="play" controls hidden></audio>`;
+  const details=`<label class="f"><span class="t">${u("course")}</span><select name="course" id="course" required><option value=""></option>${F.courses.map(c=>`<option>${c.replace(/&/g,"&amp;")}</option>`).join("")}</select>${sp("u:course")}</label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
+  const ratings=Object.keys(F.ratings).map(k=>set(tr("ratings",k),`<div class="scale">${F.scale.map((s,i)=>`<label><input type="radio" name="${k}" value="${5-i}" required><span data-g="scale" data-k="${i}"></span></label>`).join("")}</div>`+area(k+"_remark",u("remarks"),"u:remarks"),"ratings:"+k+","+toks("scale",F.scale.map((_,i)=>i)))).join("");
+  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><label class="f"><span class="t">${u("voice_lang")}</span><select name="voice_lang" id="vlang">${["English","हिन्दी","ಕನ್ನಡ","தமிழ்","తెలుగు"].map((n,i)=>`<option value="${LC[i]}">${n}</option>`).join("")}</select>${sp("u:voice_lang,u:voice_hint")}</label><p>${u("voice_hint")}</p><p><button type="button" id="rec"></button></p><audio id="play" controls hidden></audio>`;
   const issues=Object.keys(F.issues);
-  const program=set(tr("q","had"),checks("had",issues,"issues"))+set(tr("q","reduced"),checks("reduced",issues,"issues"))+`<p id="help" hidden>${u("help")}</p>`;
-  const seva=`<div class="checks"><label><input type="checkbox" name="willing" value="yes">${tr("q","willing")}</label></div><br>`+set(tr("q","skills"),checks("skills",Object.keys(F.skills),"skills")+`<input name="skill_other" maxlength="200">`);
-  const donation=`<p>${u("contribute")}</p>`+F.donations.map((d,i)=>set(tr("don",i),checks("donations",Object.keys(d[1]),"item"))).join("")+`<p><b>${u("or")}</b></p>`+F.dsy.map((x,i)=>field(x,"dsy",i)).join("");
-  const programs=set(tr("q","programs"),checks("programs",Object.keys(F.programs),"programs")+`<input name="program_other" maxlength="200">`);
-  $("f").innerHTML=section(u("details"),details)+section(u("experience"),ratings)+section(u("feedback"),feedback)+section(u("program"),program)+section(u("seva"),seva)+section(u("donation"),donation+programs)+`<button id="send">${u("send")}</button>`;
+  const program=set(tr("q","had"),checks("had",issues,"issues"),"q:had,"+toks("issues",issues))+set(tr("q","reduced"),checks("reduced",issues,"issues"),"q:reduced,"+toks("issues",issues))+`<p id="help" hidden>${u("help")}</p>`;
+  const seva=`<div class="checks"><label><input type="checkbox" name="willing" value="yes">${tr("q","willing")}${sp("q:willing")}</label></div><br>`+set(tr("q","skills"),checks("skills",Object.keys(F.skills),"skills")+`<input name="skill_other" maxlength="200">`,"q:skills,"+toks("skills",Object.keys(F.skills)));
+  const donation=`<p>${u("contribute")}${sp("u:contribute")}</p>`+F.donations.map((d,i)=>set(tr("don",i),checks("donations",Object.keys(d[1]),"item"),"don:"+i+","+toks("item",Object.keys(d[1])))).join("")+`<p><b>${u("or")}</b></p>`+F.dsy.map((x,i)=>field(x,"dsy",i)).join("");
+  const programs=set(tr("q","programs"),checks("programs",Object.keys(F.programs),"programs")+`<input name="program_other" maxlength="200">`,"q:programs,"+toks("programs",Object.keys(F.programs)));
+  $("f").innerHTML=section(u("details"),details)+section(u("experience"),ratings)+section(u("feedback"),feedback,"u:feedback")+section(u("program"),program)+section(u("seva"),seva)+section(u("donation"),donation+programs)+`<button id="send">${u("send")}</button>`;
   $("rec").onclick=record;
+  $("introbtn").innerHTML=sp("u:title,u:intro");
 }
 function translate(){
   L=+$("lang").value;
@@ -73,7 +85,60 @@ function translate(){
   $("course").options[0].textContent=F.ui.choose[L];
   if(!vTouched)$("vlang").value=LC[L];
   $("rec").textContent=F.ui[recorder?"stop":"record"][L];
+  document.querySelectorAll(".spk").forEach(b=>{b.setAttribute("aria-label",F.ui.listen[L]);b.title=F.ui.listen[L]});
 }
+
+/* Read aloud: pre-recorded clips from /tts, else a voice installed on the device. */
+function h32(s,seed){let h=seed>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(16).padStart(8,"0")}
+const clipId=s=>h32(s,2166136261)+h32(s,305419896);
+const RS=["rupees","रुपये","ರೂಪಾಯಿ","ரூபாய்","రూపాయలు"], player=new Audio();
+let active=null, run=0;
+const tokenText=t=>{const [g,k]=t.split(":");return g=="u"?F.ui[k][L]:label(g,k)};
+function stopSpeech(){
+  run++;player.pause();
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  if(active)active.classList.remove("on");
+  active=null;
+}
+function playClip(text,id){
+  const lang=LC[L];
+  return new Promise(resolve=>{
+    let settled=false,fell=false;
+    const finish=ok=>{if(!settled){settled=true;resolve(ok)}};
+    const fallback=()=>{
+      if(fell)return;fell=true;
+      const voices=window.speechSynthesis?speechSynthesis.getVoices():[];
+      const v=voices.find(x=>x.lang.replace("_","-").toLowerCase().startsWith(lang));
+      if(!v||id!==run){finish(false);return}
+      const s=new SpeechSynthesisUtterance(text.replace(/INR\s*([\d,]+)/g,(m,n)=>n+" "+RS[L]));
+      s.voice=v;s.lang=v.lang;s.onend=()=>finish(true);s.onerror=()=>finish(false);
+      speechSynthesis.speak(s);
+    };
+    player.onended=()=>finish(true);
+    player.onerror=fallback;
+    player.src=`/tts/${lang}/${clipId(text)}.mp3`;
+    player.play().catch(fallback);
+  });
+}
+async function speak(tokens,btn){
+  stopSpeech();
+  const id=run;active=btn;btn.classList.add("on");$("msg").textContent="";
+  let missed=false;
+  for(const t of tokens){
+    if(id!==run)return;
+    if(!await playClip(tokenText(t),id))missed=true;
+  }
+  if(id===run){
+    if(missed)$("msg").textContent=F.ui.no_audio[L];
+    btn.classList.remove("on");active=null;
+  }
+}
+document.addEventListener("click",ev=>{
+  const b=ev.target.closest(".spk");
+  if(!b)return;
+  ev.preventDefault();ev.stopPropagation();
+  if(b===active)stopSpeech();else speak(b.dataset.read.split(","),b);
+});
 async function record(){
   if(recorder){recorder.stop();return}
   try{
@@ -90,7 +155,7 @@ async function record(){
     recorder.start();translate();
   }catch(e){alert("Microphone not available")}
 }
-$("lang").onchange=translate;
+$("lang").onchange=()=>{stopSpeech();translate()};
 $("f").onchange=()=>{$("help").hidden=!$("f").querySelector('[name=had][value=suicidal]').checked};
 $("f").onsubmit=async ev=>{
   ev.preventDefault();

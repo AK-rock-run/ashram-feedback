@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Column, Integer, MetaData, String, Table, Text, create_engine, delete, select
 
 BASE = Path(__file__).parent
@@ -75,6 +76,8 @@ AUDIO_TYPES = {"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a"}
 MAX_AUDIO = 5 * 1024 * 1024
 
 app = FastAPI(title="Ashram Feedback")
+(BASE / "tts").mkdir(exist_ok=True)
+app.mount("/tts", StaticFiles(directory=BASE / "tts"), name="tts")  # pre-recorded read-aloud clips
 security = HTTPBasic()
 
 

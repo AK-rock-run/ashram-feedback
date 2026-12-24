@@ -35,3 +35,13 @@ database as the form, and the dashboard shows the English next to the original.
   Set PUBLIC_URL (for example https://feedback.yourashram.org) on the server so the codes carry the right address.
 - Voice: people choose the language they will speak. The worker uses the rnnt decoder
   (set ASR_DECODER=ctc to switch back) and marks doubtful transcripts "Needs review".
+
+## Read aloud
+Every question has a speaker button. It plays a pre-recorded clip from tts/<language>/ and, if a clip is
+missing, a voice installed on the phone (Hindi is usually there; Kannada, Tamil and Telugu depend on the phone).
+- Make the clips ONCE, on a GPU machine such as Colab: `python make_audio.py --engine parler`
+  (needs ffmpeg and `pip install git+https://github.com/huggingface/parler-tts.git`; Hugging Face login as for the worker).
+- Copy the tts/ folder into the project and commit it to Git (about 10 MB). The form needs no model to play it.
+- tts/review.csv lists every text with its clip name: have a native speaker listen and check each language.
+- Changed a question in form.json? Run make_audio.py again: only new texts are recorded. Delete a clip to redo it.
+- `--engine mms` is lighter but its licence is non-commercial (CC-BY-NC): check with the ashram before using it.
