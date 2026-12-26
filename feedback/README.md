@@ -1,0 +1,50 @@
+# Ashram Feedback
+
+## Run (Windows PowerShell)
+    python -m pip install -r requirements.txt
+    $env:ADMIN_PASSWORD="choose-a-long-password"
+    python -m uvicorn app:app --port 8000
+
+Form: http://localhost:8000   Dashboard: http://localhost:8000/admin (any username)
+
+- Courses: edit courses.json. Questions and translations: edit form.json. Then restart.
+- Data: the data/ folder (database and voice files). Back it up; never commit it.
+- Phones need HTTPS for voice recording.
+- Before real use: HTTPS, and a native speaker to check hi/kn/ta/te text.
+
+## Not built yet
+Speech-to-text and translation to English, offline saving, spam limits, comment status tracking.
+
+## Translation worker
+worker.py turns voice messages into text and translates comments to English. It uses the same
+database as the form, and the dashboard shows the English next to the original.
+
+- Needs Python 3.11/3.12, ffmpeg and `pip install -r requirements-worker.txt` (big download, a few GB).
+- Test the plumbing without models: `FAKE=1 python worker.py --once`
+- Test the real models: `python worker.py --try-text "खाना बहुत अच्छा था" --lang hi`
+  and `python worker.py --try-audio recording.webm --lang hi`
+- Keep it running: `python worker.py`
+- Text mostly in English letters is treated as English and not translated (Hinglish typed in English letters stays as is).
+- The IndicConformer model may need you to accept its terms on huggingface.co and log in first.
+
+## Dashboard (/admin)
+- Each response has a status (New / In progress / Done); filter by course and status.
+- Anyone who ticked suicidal tendency stays in the red follow-up box until marked Done.
+- "Download for Excel (CSV)" exports the current filter, with English translations.
+- "QR codes to print": one code for the form and one per course (opens with the course chosen).
+  Set PUBLIC_URL (for example https://feedback.yourashram.org) on the server so the codes carry the right address.
+- Voice: people choose the language they will speak. The worker uses the rnnt decoder
+  (set ASR_DECODER=ctc to switch back) and marks doubtful transcripts "Needs review".
+
+## Read aloud
+Every question has a speaker button. It plays a pre-recorded clip from tts/<language>/ and, if a clip is
+missing, a voice installed on the phone (Hindi is usually there; Kannada, Tamil and Telugu depend on the phone).
+- Make the clips ONCE, on a GPU machine such as Colab: `python make_audio.py --engine parler`
+  (needs ffmpeg and `pip install git+https://github.com/huggingface/parler-tts.git`; Hugging Face login as for the worker).
+- Copy the tts/ folder into the project and commit it to Git (about 10 MB). The form needs no model to play it.
+- tts/review.csv lists every text with its clip name: have a native speaker listen and check each language.
+- Changed a question in form.json? Run make_audio.py again: only new texts are recorded. Delete a clip to redo it.
+- `--engine mms` is lighter but its licence is non-commercial (CC-BY-NC): check with the ashram before using it.
+
+## Server install and handover
+See HANDOVER.md and deploy/setup.sh (Ubuntu, HTTPS via Caddy, auto-start, nightly backup).

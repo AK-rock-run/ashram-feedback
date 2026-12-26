@@ -1,0 +1,14 @@
+[Unit]
+Description=Ashram feedback voice and translation worker
+After=network.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__APP_DIR__
+EnvironmentFile=/etc/feedback.env
+ExecStart=__APP_DIR__/.venv/bin/python worker.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
