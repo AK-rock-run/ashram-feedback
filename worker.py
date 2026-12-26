@@ -54,9 +54,21 @@ def review_reasons(transcript, lang):
     return reasons
 
 
+CHUNK_WORDS = 30  # speech transcripts have no full stops; the translator drops everything past ~256 tokens
+
+
 def sentences(text):
     parts = [p.strip() for p in re.split(r"(?<=[.!?।])\s+|\n+", text) if p.strip()]
-    return parts or [text]
+    out = []
+    for part in parts or [text]:
+        words = part.split()
+        if len(words) <= CHUNK_WORDS:
+            out.append(part)
+            continue
+        n = -(-len(words) // CHUNK_WORDS)          # number of chunks, rounded up
+        size = -(-len(words) // n)                 # even sizes, no tiny last piece
+        out += [" ".join(words[i:i + size]) for i in range(0, len(words), size)]
+    return out or [text]
 
 
 def to_wav(path):
