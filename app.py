@@ -251,13 +251,15 @@ def fetch(f):
 
 
 def all_buildings():
+    """The full accommodation list (buildings.json), each with how many responses it has."""
     with engine.connect() as db:
-        names = {}
+        counts = {}
         for (raw,) in db.execute(select(responses.c.answers)):
-            name = bname(json.loads(raw))
-            if name:
-                names.setdefault(name.casefold(), [name, 0])[1] += 1
-    return sorted(names.values(), key=lambda x: -x[1])
+            key = bname(json.loads(raw)).casefold()
+            counts[key] = counts.get(key, 0) + 1
+    rows = [[name, counts.pop(name.casefold(), 0)] for name in BUILDINGS]
+    rows += [[name, n] for name, n in counts.items() if name]  # older entries typed by hand
+    return sorted(rows, key=lambda x: (-x[1], x[0].casefold()))
 
 
 @app.post("/admin/status", dependencies=[Depends(admin)])
@@ -550,7 +552,7 @@ def dashboard(course: str = "", state: str = "", building: str = "", start: str 
         "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Feedback dashboard</title><link rel='icon' href='/static/logo.jpg'>"
         f"<style>{CSS}</style><div class='band'><div class='wrap'><img src='/static/logo.jpg' alt=''><h1>Feedback dashboard</h1>"
-        f"<nav><a href='{e(export)}'>Download for Excel (CSV)</a><a href='/admin/qr'>QR codes to print</a></nav></div></div><main>"
+        f"<nav><a href='{e(export)}'>Download for Excel (CSV)</a><a href='/admin/qr'>QR code to print</a></nav></div></div><main>"
         "<form class='card filters'>"
         f"<label>Course<select name='course'>{course_opts}</select></label>"
         f"<label>Building<select name='building'>{building_opts}</select></label>"
@@ -614,23 +616,35 @@ def export(course: str = "", state: str = "", building: str = "", start: str = "
 
 
 @app.get("/admin/qr", response_class=HTMLResponse, dependencies=[Depends(admin)])
-def qr_page(request: Request):
+def qr_page(request: Request, url: str = ""):
     import segno
 
     proto = request.headers.get("x-forwarded-proto")
     host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-    base = (PUBLIC_URL or (f"{proto}://{host}" if proto and host else str(request.base_url))).rstrip("/") + "/"
+    guess = PUBLIC_URL or (f"{proto}://{host}" if proto and host else str(request.base_url))
+    base = (url if re.fullmatch(r"https?://[^\s<>\"']+", url) else guess).rstrip("/") + "/"
     e = html.escape
+    local = any(x in base for x in ("localhost", "127.0.0.1", "0.0.0.0"))
+    warn = ("<p class='bad'>This address only works on this computer. Type the real web address above and press Make QR.</p>"
+            if local else "")
+    main = segno.make(base, error="m").svg_inline(scale=8, border=2)
     cards = ""
-    for name, url in [("All courses", base)] + [(c, f"{base}?course={quote(c)}") for c in COURSES]:
-        svg = segno.make(url, error="m").svg_inline(scale=5, border=2)
-        cards += f"<div class='c'>{svg}<h3>{e(name)}</h3><small>{e(url)}</small></div>"
+    for name, link in [(c, f"{base}?course={quote(c)}") for c in COURSES]:
+        svg = segno.make(link, error="m").svg_inline(scale=5, border=2)
+        cards += f"<div class='c'>{svg}<h3>{e(name)}</h3><small>{e(link)}</small></div>"
     return (
-        "<!doctype html><meta charset='utf-8'><title>QR codes</title><style>body{font-family:sans-serif;margin:16px}"
-        ".g{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}"
-        ".c{border:1px solid #ccc;padding:12px;text-align:center;break-inside:avoid}.c svg{width:200px;height:200px}"
-        "@media print{button,p{display:none}}</style><h1>QR codes</h1>"
-        "<p>Print and display. Each course code opens the form with that course already selected. "
-        "If the web address shown is wrong, set PUBLIC_URL on the server.</p>"
-        f"<button onclick='print()'>Print</button><div class='g'>{cards}</div>"
+        "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>QR code</title>"
+        "<link rel='icon' href='/static/logo.jpg'><style>body{font-family:system-ui,sans-serif;margin:16px;color:#1c2b33;max-width:900px}"
+        "input{padding:8px;width:min(420px,100%);border:1px solid #b7ccd6;border-radius:8px;font:inherit}"
+        "button{padding:8px 14px;border:1px solid #1f6580;border-radius:8px;background:#1f6580;color:#fff;font:inherit;cursor:pointer}"
+        ".bad{color:#b91c1c;font-weight:600}.main{text-align:center;border:1px solid #c9dbe3;border-radius:12px;padding:16px;margin:16px 0}"
+        ".main svg{width:300px;height:300px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}"
+        ".c{border:1px solid #ccc;padding:12px;text-align:center;break-inside:avoid}.c svg{width:180px;height:180px}small{word-break:break-all}"
+        "@media print{form,button,details>summary,p{display:none}}</style><h1>QR code for the feedback form</h1>"
+        "<form method='get'><label>Web address of the form<br>"
+        f"<input name='url' value='{e(base)}'></label> <button>Make QR</button></form>{warn}"
+        f"<div class='main'>{main}<h2>Scan to give feedback</h2><small>{e(base)}</small></div>"
+        "<p><button onclick='print()'>Print</button></p>"
+        "<details><summary>QR codes for a single course (not needed: people choose their course on the form)</summary>"
+        f"<div class='g'>{cards}</div></details>"
     )

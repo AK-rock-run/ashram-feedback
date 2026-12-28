@@ -76,3 +76,11 @@ Messages appear in the form language (`alerts` in form.json). The server checks 
 `make_audio.py` uses one named Indic Parler-TTS speaker per language (SPEAKERS in the file) so the voice stays the same.
 Compare voices first:  `python make_audio.py --engine parler --lang hi --sample`  (writes tts/samples/).
 To remake clips with another voice:  `python make_audio.py --engine parler --lang hi --speaker Rohit --force`
+
+## See the dashboard with sample data
+`python seed_demo.py` fills a separate `demo_data` folder with 150 made-up responses (never your real `data/`).
+Run the server with `DATA_DIR=demo_data` (PowerShell: `$env:DATA_DIR="demo_data"`) and open /admin. Delete `demo_data` afterwards.
+
+## QR code
+/admin/qr shows one QR code for the form. If the address under it is wrong (for example localhost), type the real address in the box and press Make QR.
+Per-course codes are optional and tucked away; people choose their course on the form.
