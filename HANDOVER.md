@@ -25,7 +25,8 @@ Two programs run on the server:
 ## Everyday tasks
 | Task | How |
 |---|---|
-| Change course list | edit `courses.json`, then `sudo systemctl restart feedback-web` |
+| Change course list | edit `courses.json` (grouped), then `sudo systemctl restart feedback-web` |
+| Change accommodation list | edit `buildings.json`, then restart |
 | Change a question or its translation | edit `form.json`, restart; then regenerate its audio (see below) |
 | Print QR codes | /admin/qr |
 | Download responses | /admin, "Download for Excel (CSV)" |

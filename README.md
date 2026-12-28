@@ -45,3 +45,34 @@ missing, a voice installed on the phone (Hindi is usually there; Kannada, Tamil 
 - tts/review.csv lists every text with its clip name: have a native speaker listen and check each language.
 - Changed a question in form.json? Run make_audio.py again: only new texts are recorded. Delete a clip to redo it.
 - `--engine mms` is lighter but its licence is non-commercial (CC-BY-NC): check with the ashram before using it.
+
+## Server install and handover
+See HANDOVER.md and deploy/setup.sh (Ubuntu, HTTPS via Caddy, auto-start, nightly backup).
+
+## Look and feel
+Colours come from the logo in `static/logo.jpg` (replace that file to change it; keep it a similar shape).
+
+## Voice recording
+Up to 2 minutes. The timer turns red for the last 10 seconds; at 2:00 recording stops with two beeps and a message
+in the form language. After recording, people can play it back or press "Delete and record again".
+The button texts are in `voice_ui` in form.json (no read-aloud clips are needed for them).
+
+## Dashboard filters and trends
+Filters: course, building, status, date range, "low ratings only" (any rating 1 or 2). The same filters apply to the CSV download.
+Averages by building and by course, weekly/daily trend lines, responses per day or week, and a table version of the charts.
+Building is free text on the form, so spellings are grouped ignoring capital letters and extra spaces only.
+Later improvement: a fixed building list (needs the ashram's list of buildings).
+
+## Courses and buildings
+- `courses.json`: groups of courses shown in the dropdown (edit, then restart).
+- `buildings.json`: the accommodation list. People search by typing and must pick from the list; the server rejects anything else.
+  "Others" is the last entry. Add or fix names here, then restart.
+
+## Validation
+Required fields, phone (7 to 15 digits, + - ( ) and spaces allowed), e-mail format, building from the list, amount above 0.
+Messages appear in the form language (`alerts` in form.json). The server checks the same rules.
+
+## Read-aloud voice
+`make_audio.py` uses one named Indic Parler-TTS speaker per language (SPEAKERS in the file) so the voice stays the same.
+Compare voices first:  `python make_audio.py --engine parler --lang hi --sample`  (writes tts/samples/).
+To remake clips with another voice:  `python make_audio.py --engine parler --lang hi --speaker Rohit --force`

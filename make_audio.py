@@ -12,6 +12,7 @@ Change any text in form.json -> run again, only the new texts are recorded.
 import argparse
 import csv
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -52,8 +53,9 @@ def all_texts():
             for x in node:
                 walk(x)
         elif isinstance(node, dict):
-            for x in node.values():
-                walk(x)
+            for key, x in node.items():
+                if key not in ("voice_ui", "alerts"):  # button and alert texts: not questions, no read-aloud needed
+                    walk(x)
 
     walk(json.loads((BASE / "form.json").read_text(encoding="utf-8")))
     return [sorted(s) for s in found]
@@ -89,7 +91,15 @@ class Fake:
 
 
 class Parler:
-    def __init__(self, description):
+    def __init__(self, describe):
+        import sys
+        import types
+
+        # The voice library imports TensorBoard logging it never uses; on Colab that clashes with TensorFlow.
+        stub = types.ModuleType("torch.utils.tensorboard")
+        stub.SummaryWriter = object
+        sys.modules.setdefault("torch.utils.tensorboard", stub)
+        os.environ.setdefault("USE_TF", "0")
         import torch
         from parler_tts import ParlerTTSForConditionalGeneration
         from transformers import AutoTokenizer
@@ -100,10 +110,10 @@ class Parler:
         self.model = ParlerTTSForConditionalGeneration.from_pretrained(name).to(self.device)
         self.tok = AutoTokenizer.from_pretrained(name)
         self.desc_tok = AutoTokenizer.from_pretrained(self.model.config.text_encoder._name_or_path)
-        self.description = description
+        self.describe = describe
 
     def __call__(self, text, li):
-        d = self.desc_tok(self.description, return_tensors="pt").to(self.device)
+        d = self.desc_tok(self.describe(li), return_tensors="pt").to(self.device)
         p = self.tok(text, return_tensors="pt").to(self.device)
         with self.torch.no_grad():
             out = self.model.generate(
@@ -132,27 +142,53 @@ class Mms:
         return wave_.squeeze().numpy(), model.config.sampling_rate
 
 
+# Named speakers from the Indic Parler-TTS model card (https://huggingface.co/ai4bharat/indic-parler-tts).
+# Naming a speaker keeps the voice the same for every clip; without a name the voice changes from clip to clip.
+SPEAKERS = {"en": ["Mary", "Thoma"], "hi": ["Divya", "Rohit"], "kn": ["Anu", "Suresh"], "ta": ["Jaya"], "te": ["Lalitha", "Prakash"]}
+STYLE = "clear, calm and friendly, delivered at a moderate speed, with very clear audio and no background noise."
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", choices=["parler", "mms", "fake"], required=True)
     ap.add_argument("--lang", default="all", choices=["all", *LANGS])
-    ap.add_argument("--speaker", default="", help="speaker name from the Indic Parler-TTS model card, e.g. a female voice for the language")
-    ap.add_argument("--description", default="")
+    ap.add_argument("--speaker", default="", help="override the speaker for the chosen language (default: first name in SPEAKERS)")
+    ap.add_argument("--description", default="", help="override the whole voice description")
+    ap.add_argument("--force", action="store_true", help="make clips again even if the file exists (use after changing the voice)")
+    ap.add_argument("--sample", action="store_true", help="make a few clips with every listed speaker into tts/samples/, to choose a voice")
     args = ap.parse_args()
 
-    who = f"{args.speaker}'s voice is" if args.speaker else "A female speaker's voice is"
-    description = args.description or (
-        f"{who} clear, calm and friendly, delivered at a moderate speed, with very clear audio and no background noise."
-    )
-    engine = {"fake": Fake, "mms": Mms, "parler": lambda: Parler(description)}[args.engine]()
-    texts, failed, rows = all_texts(), [], []
+    def describe_for(speaker):
+        return args.description or f"{speaker}'s voice is {STYLE}"
+
+    texts = all_texts()
+    if args.sample:
+        engine = Parler(lambda li: describe_for(SPEAKERS[LANGS[li]][0]))
+        (BASE / "tts" / "samples").mkdir(parents=True, exist_ok=True)
+        for li, lang in enumerate(LANGS):
+            if args.lang not in ("all", lang):
+                continue
+            for who in SPEAKERS[lang]:
+                engine.describe = lambda _li, who=who: describe_for(who)
+                for n, text in enumerate(texts[li][:4], 1):
+                    samples, rate = engine(spoken(text, li), li)
+                    save_mp3(samples, rate, BASE / "tts" / "samples" / f"{lang}-{who}-{n}.mp3")
+                print("sample done:", lang, who, flush=True)
+        return
+
+    def describe(li):
+        lang = LANGS[li]
+        return describe_for(args.speaker or SPEAKERS[lang][0])
+
+    engine = {"fake": Fake, "mms": Mms, "parler": lambda: Parler(describe)}[args.engine]()
+    failed, rows = [], []
     for li, lang in enumerate(LANGS):
         if args.lang not in ("all", lang):
             continue
         for n, text in enumerate(texts[li], 1):
             path = BASE / "tts" / lang / f"{clip_id(text)}.mp3"
             rows.append([lang, path.stem, text])
-            if path.exists():
+            if path.exists() and not args.force:
                 continue
             try:
                 samples, rate = engine(spoken(text, li), li)
