@@ -32,6 +32,13 @@ with app.engine.begin() as db:
         a["reduced"] = random.sample(issues, random.randint(0, 2))
         if i in (11, 90):
             a["had"].append("suicidal")  # two cases so the red follow-up box can be seen
+        if i % 4 == 0:
+            a["willing"] = ["yes"]
+            a["skills"] = random.sample(list(app.FORM["skills"]), 2)
+        if i % 9 == 0:
+            a["feedback"] = random.choice(["The course changed how I handle stress. Thank you.", "Everything was very well organised and the teacher was kind."])
+        if i % 5 == 0:
+            a["teacher"] = random.choice(["Demo Teacher A", "Demo Teacher B"])
         db.execute(app.responses.insert().values(
             id=uuid.uuid4().hex, created=when.strftime("%Y-%m-%d %H:%M:%S"), course=course, lang="en",
             answers=json.dumps(a), audio=""))

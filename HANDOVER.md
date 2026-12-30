@@ -27,7 +27,9 @@ Two programs run on the server:
 |---|---|
 | Change course list | edit `courses.json` (grouped), then `sudo systemctl restart feedback-web` |
 | Change accommodation list | edit `buildings.json`, then restart |
+| Add or enable a language | `languages.json` and `translations.py` (see README) |
 | Change a question or its translation | edit `form.json`, restart; then regenerate its audio (see below) |
+| Staff lists, seva calls | /admin/work (see README). Recall gap: `SEVA_RECALL_DAYS` |
 | Print QR codes | /admin/qr |
 | Download responses | /admin, "Download for Excel (CSV)" |
 | Check it is running | `systemctl status feedback-web feedback-worker` |

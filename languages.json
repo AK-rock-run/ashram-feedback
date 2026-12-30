@@ -1,0 +1,88 @@
+[
+ {
+  "code": "en",
+  "name": "English",
+  "enabled": true,
+  "trans": null,
+  "script": null,
+  "rupees": "rupees",
+  "speakers": [
+   "Mary",
+   "Thoma"
+  ]
+ },
+ {
+  "code": "hi",
+  "name": "हिन्दी",
+  "enabled": true,
+  "trans": "hin_Deva",
+  "script": [
+   2304,
+   2431
+  ],
+  "rupees": "रुपये",
+  "speakers": [
+   "Divya",
+   "Rohit"
+  ]
+ },
+ {
+  "code": "kn",
+  "name": "ಕನ್ನಡ",
+  "enabled": true,
+  "trans": "kan_Knda",
+  "script": [
+   3200,
+   3327
+  ],
+  "rupees": "ರೂಪಾಯಿ",
+  "speakers": [
+   "Anu",
+   "Suresh"
+  ]
+ },
+ {
+  "code": "ta",
+  "name": "தமிழ்",
+  "enabled": true,
+  "trans": "tam_Taml",
+  "script": [
+   2944,
+   3071
+  ],
+  "rupees": "ரூபாய்",
+  "speakers": [
+   "Jaya"
+  ]
+ },
+ {
+  "code": "te",
+  "name": "తెలుగు",
+  "enabled": true,
+  "trans": "tel_Telu",
+  "script": [
+   3072,
+   3199
+  ],
+  "rupees": "రూపాయలు",
+  "speakers": [
+   "Lalitha",
+   "Prakash"
+  ]
+ },
+ {
+  "code": "ml",
+  "name": "മലയാളം",
+  "enabled": false,
+  "trans": "mal_Mlym",
+  "script": [
+   3328,
+   3455
+  ],
+  "rupees": "രൂപ",
+  "speakers": [
+   "Anjali",
+   "Harish"
+  ]
+ }
+]

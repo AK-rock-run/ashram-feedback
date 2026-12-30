@@ -16,12 +16,17 @@ import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 import wave
 from pathlib import Path
 
 BASE = Path(__file__).parent
-LANGS = ["en", "hi", "kn", "ta", "te"]
-RUPEES = ["rupees", "रुपये", "ರೂಪಾಯಿ", "ரூபாய்", "రూపాయలు"]
+LANGUAGES = json.loads((BASE / "languages.json").read_text(encoding="utf-8"))
+LANGS = [x["code"] for x in LANGUAGES]
+RUPEES = [x["rupees"] for x in LANGUAGES]
+SPOKEN = json.loads((BASE / "spoken.json").read_text(encoding="utf-8"))
+ENG = {}  # (language index, text) -> the English text it translates
+UNHANDLED = set()  # numbers we had no spoken form for
 
 
 def h32(text, seed):
@@ -37,18 +42,46 @@ def clip_id(text):
 
 
 def spoken(text, li):
-    """'INR 2,000' is read as '2,000 rupees' in the language of the clip."""
-    return re.sub(r"INR\s*([\d,]+)", lambda m: f"{m.group(1)} {RUPEES[li]}", text)
+    """What the voice should say. Numbers become words (the voice model reads digits badly); see spoken.json."""
+    override = SPOKEN["labels"].get(ENG.get((li, text), text), {}).get(LANGS[li])
+    if override:
+        return override
+    text = re.sub(r"\d", lambda m: str(unicodedata.digit(m.group())), text)  # any script's digits -> 0-9
+
+    def amount(m):
+        key = m.group(1).replace(",", "")
+        words = SPOKEN["amounts"].get(key)
+        if not words:
+            UNHANDLED.add(m.group(0))
+            return f"{m.group(1)} {RUPEES[li]}"
+        return words[li]
+
+    def number(m):
+        key = m.group().replace(",", "")
+        if len(key) >= 5 and "," not in m.group():  # phone-style numbers: one digit at a time
+            return " ".join(SPOKEN["digits"][li][int(d)] for d in key)
+        words = SPOKEN["counts"].get(key)
+        if not words:
+            UNHANDLED.add(m.group())
+            return m.group()
+        return words[li]
+
+    text = re.sub(r"INR\s*(\d[\d,]*)", amount, text)
+    text = re.sub(r"\d[\d,]*", number, text)
+    for name, forms in SPOKEN["names"].items():
+        text = text.replace(name, forms[li])
+    return text
 
 
 def all_texts():
-    """Every list of 5 strings in form.json is one text in the 5 languages."""
+    """Every list of one string per language in form.json is one text in all the languages."""
     found = [set() for _ in LANGS]
 
     def walk(node):
-        if isinstance(node, list) and len(node) == 5 and all(isinstance(x, str) for x in node):
+        if isinstance(node, list) and len(node) == len(LANGS) and all(isinstance(x, str) for x in node):
             for i, t in enumerate(node):
                 found[i].add(t)
+                ENG[(i, t)] = node[0]
         elif isinstance(node, list):
             for x in node:
                 walk(x)
@@ -144,7 +177,7 @@ class Mms:
 
 # Named speakers from the Indic Parler-TTS model card (https://huggingface.co/ai4bharat/indic-parler-tts).
 # Naming a speaker keeps the voice the same for every clip; without a name the voice changes from clip to clip.
-SPEAKERS = {"en": ["Mary", "Thoma"], "hi": ["Divya", "Rohit"], "kn": ["Anu", "Suresh"], "ta": ["Jaya"], "te": ["Lalitha", "Prakash"]}
+SPEAKERS = {x["code"]: x["speakers"] for x in LANGUAGES}
 STYLE = "clear, calm and friendly, delivered at a moderate speed, with very clear audio and no background noise."
 
 
@@ -155,6 +188,7 @@ def main():
     ap.add_argument("--speaker", default="", help="override the speaker for the chosen language (default: first name in SPEAKERS)")
     ap.add_argument("--description", default="", help="override the whole voice description")
     ap.add_argument("--force", action="store_true", help="make clips again even if the file exists (use after changing the voice)")
+    ap.add_argument("--match", default="", help="only (re)make clips whose text contains this, e.g. INR; implies --force")
     ap.add_argument("--sample", action="store_true", help="make a few clips with every listed speaker into tts/samples/, to choose a voice")
     args = ap.parse_args()
 
@@ -170,7 +204,10 @@ def main():
                 continue
             for who in SPEAKERS[lang]:
                 engine.describe = lambda _li, who=who: describe_for(who)
-                for n, text in enumerate(texts[li][:4], 1):
+                longer = [t for t in texts[li] if len(t) >= 40][:3]
+                price = [t for t in texts[li] if "INR" in t][:1]
+                short = [t for t in texts[li] if 4 <= len(t) <= 12 and "INR" not in t][:2]
+                for n, text in enumerate(longer + price + short, 1):
                     samples, rate = engine(spoken(text, li), li)
                     save_mp3(samples, rate, BASE / "tts" / "samples" / f"{lang}-{who}-{n}.mp3")
                 print("sample done:", lang, who, flush=True)
@@ -188,7 +225,9 @@ def main():
         for n, text in enumerate(texts[li], 1):
             path = BASE / "tts" / lang / f"{clip_id(text)}.mp3"
             rows.append([lang, path.stem, text])
-            if path.exists() and not args.force:
+            if args.match and args.match not in text:
+                continue
+            if path.exists() and not (args.force or args.match):
                 continue
             try:
                 samples, rate = engine(spoken(text, li), li)

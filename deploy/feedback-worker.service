@@ -9,6 +9,9 @@ EnvironmentFile=/etc/feedback.env
 ExecStart=__APP_DIR__/.venv/bin/python worker.py
 Restart=always
 RestartSec=10
+Nice=10
+# Voice processing yields to the form and dashboard at busy times
+CPUWeight=20
 
 [Install]
 WantedBy=multi-user.target

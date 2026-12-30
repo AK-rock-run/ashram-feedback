@@ -68,9 +68,24 @@ Later improvement: a fixed building list (needs the ashram's list of buildings).
 - `buildings.json`: the accommodation list. People search by typing and must pick from the list; the server rejects anything else.
   "Others" is the last entry. Add or fix names here, then restart.
 
-## Validation
-Required fields, phone (7 to 15 digits, + - ( ) and spaces allowed), e-mail format, building from the list, amount above 0.
-Messages appear in the form language (`alerts` in form.json). The server checks the same rules.
+## Nothing is compulsory
+No field is required. A form with some answers missing is saved. Only a completely empty form is refused
+(message `v_empty` in form.json). Phone, e-mail and building are not checked. A building typed by hand is kept as typed.
+
+## Staff work (/admin/work)
+Four lists built from the responses: Needs attention (low ratings, ticked suicidal tendency), Praise (very high rating with a comment, or starred),
+Seva calls (people who said yes to seva) and Calls due. Each person has Call and WhatsApp buttons, a call status, a next-call date, HRMS profile,
+"link shared" and a staff note. Marking "Called" sets the next call `SEVA_RECALL_DAYS` days later (default 15, set in `/etc/feedback.env`).
+Each list downloads as CSV.
+
+## Languages
+`languages.json` lists every language: code, name, `enabled`, the IndicTrans2 code, script range, the word for rupees and the read-aloud voices.
+Malayalam (`ml`) is `enabled: false` until a native speaker has checked it. To preview it, open the form with `?preview=1`.
+To add a language: add an entry, then `python translations.py export <code>` / `add <code> file.csv` (see translations.py), run `make_audio.py --lang <code>`, and set `enabled` to true.
+To fix wording: `python translations.py export <code>`, edit the "correction" column, `python translations.py import <code> file.csv`.
+
+## Spoken numbers
+`spoken.json` says how amounts (INR 500), counts, digits and labels such as Tamil "Phone No." are spoken. Edit it, then remake clips with `make_audio.py --match <text> --force`.
 
 ## Read-aloud voice
 `make_audio.py` uses one named Indic Parler-TTS speaker per language (SPEAKERS in the file) so the voice stays the same.

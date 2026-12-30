@@ -26,10 +26,11 @@ from app import AUDIO, REMARKS, engine, jobs, responses, translations
 MODEL = os.getenv("TRANSLATE_MODEL", "ai4bharat/indictrans2-indic-en-dist-200M")
 ASR_INDIC = "ai4bharat/indic-conformer-600m-multilingual"
 ASR_ENGLISH = os.getenv("ENGLISH_ASR_MODEL", "openai/whisper-small")
-CODES = {"hi": "hin_Deva", "kn": "kan_Knda", "ta": "tam_Taml", "te": "tel_Telu"}
+_LANGS = json.loads((Path(__file__).parent / "languages.json").read_text(encoding="utf-8"))
+CODES = {x["code"]: x["trans"] for x in _LANGS if x["trans"]}
 MAX_TRIES = 3
 DECODER = os.getenv("ASR_DECODER", "rnnt")  # "rnnt" gave better Kannada in testing; "ctc" is the alternative
-SCRIPTS = {"hi": (0x900, 0x97F), "kn": (0xC80, 0xCFF), "ta": (0xB80, 0xBFF), "te": (0xC00, 0xC7F)}
+SCRIPTS = {x["code"]: tuple(x["script"]) for x in _LANGS if x["script"]}
 
 
 def looks_english(text):

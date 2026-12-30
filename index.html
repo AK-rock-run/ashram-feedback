@@ -79,7 +79,7 @@ legend .spk{margin-left:6px}
 </style>
 <body>
 <div class="band"><div class="wrap"><div class="brand"><img src="/static/logo.jpg" alt=""><div><h1 data-u="title"></h1><p><span data-u="intro"></span><span id="introbtn"></span></p></div></div>
-<select id="lang" aria-label="Language"><option value="0">English</option><option value="1">हिन्दी</option><option value="2">ಕನ್ನಡ</option><option value="3">தமிழ்</option><option value="4">తెలుగు</option></select></div></div>
+<select id="lang" aria-label="Language"></select></div></div>
 <main>
 <form id="f" novalidate></form>
 <div id="done" class="done" hidden role="status"><svg class="tick" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="38"/><path d="M26 43l11 11 21-23"/></svg><h2 data-u="thanks"></h2><p data-a="received"></p><button type="button" id="again" data-a="again"></button></div>
@@ -87,8 +87,9 @@ legend .spk{margin-left:6px}
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const PREVIEW=new URLSearchParams(location.search).has("preview");
 let F, blob=null, recorder=null, L=0, vTouched=false, vkey="", tick=null, actx=null;
-const LC=["en","hi","kn","ta","te"];
+let LC=[];
 const u=k=>`<span data-u="${k}"></span>`, tr=(g,k)=>`<span data-g="${g}" data-k="${k}"></span>`;
 const ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>';
 const sp=read=>`<button type="button" class="spk" data-read="${read}">${ICON}</button>`;
@@ -111,7 +112,7 @@ function label(g,k){
 function build(){
   const details=`<label class="f"><span class="t">${u("course")}</span><select name="course" id="course"><option value=""></option>${F.course_groups.map(g=>`<optgroup label="${esc(g.group)}">${g.items.map(c=>`<option>${esc(c)}</option>`).join("")}</optgroup>`).join("")}</select>${sp("u:course")}</label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
   const ratings=Object.keys(F.ratings).map(k=>set(tr("ratings",k),`<div class="scale">${F.scale.map((s,i)=>`<label><input type="radio" name="${k}" value="${5-i}"><span data-g="scale" data-k="${i}"></span></label>`).join("")}</div>`+area(k+"_remark",u("remarks"),"u:remarks"),"ratings:"+k+","+toks("scale",F.scale.map((_,i)=>i)))).join("");
-  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><label class="f"><span class="t">${u("voice_lang")}</span><select name="voice_lang" id="vlang">${["English","हिन्दी","ಕನ್ನಡ","தமிழ்","తెలుగు"].map((n,i)=>`<option value="${LC[i]}">${n}</option>`).join("")}</select>${sp("u:voice_lang,u:voice_hint")}</label><p>${u("voice_hint")}</p><p class="vrow"><button type="button" id="rec"></button><span id="timer"></span></p><p id="vstate" role="status"></p><div id="saved" hidden><audio id="play" controls></audio><button type="button" id="del"></button></div>`;
+  const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><label class="f"><span class="t">${u("voice_lang")}</span><select name="voice_lang" id="vlang">${F.languages.map((g,i)=>g.enabled||PREVIEW?`<option value="${g.code}">${g.name}</option>`:"").join("")}</select>${sp("u:voice_lang,u:voice_hint")}</label><p>${u("voice_hint")}</p><p class="vrow"><button type="button" id="rec"></button><span id="timer"></span></p><p id="vstate" role="status"></p><div id="saved" hidden><audio id="play" controls></audio><button type="button" id="del"></button></div>`;
   const issues=Object.keys(F.issues);
   const program=set(tr("q","had"),checks("had",issues,"issues"),"q:had,"+toks("issues",issues))+set(tr("q","reduced"),checks("reduced",issues,"issues"),"q:reduced,"+toks("issues",issues))+`<p id="help" hidden>${u("help")}</p>`;
   const seva=`<div class="checks"><label><input type="checkbox" name="willing" value="yes">${tr("q","willing")}${sp("q:willing")}</label></div><br>`+set(tr("q","skills"),checks("skills",Object.keys(F.skills),"skills")+`<input name="skill_other" maxlength="200">`,"q:skills,"+toks("skills",Object.keys(F.skills)));
@@ -142,7 +143,7 @@ function translate(){
 /* Read aloud: pre-recorded clips from /tts, else a voice installed on the device. */
 function h32(s,seed){let h=seed>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(16).padStart(8,"0")}
 const clipId=s=>h32(s,2166136261)+h32(s,305419896);
-const RS=["rupees","रुपये","ರೂಪಾಯಿ","ரூபாய்","రూపాయలు"], player=new Audio();
+const player=new Audio();
 let active=null, run=0;
 const tokenText=t=>{const [g,k]=t.split(":");return g=="u"?F.ui[k][L]:label(g,k)};
 function stopSpeech(){
@@ -161,7 +162,7 @@ function playClip(text,id){
       const voices=window.speechSynthesis?speechSynthesis.getVoices():[];
       const v=voices.find(x=>x.lang.replace("_","-").toLowerCase().startsWith(lang));
       if(!v||id!==run){finish(false);return}
-      const s=new SpeechSynthesisUtterance(text.replace(/INR\s*([\d,]+)/g,(m,n)=>n+" "+RS[L]));
+      const s=new SpeechSynthesisUtterance(text.replace(/INR\s*([\d,]+)/g,(m,n)=>n+" "+F.languages[L].rupees));
       s.voice=v;s.lang=v.lang;s.onend=()=>finish(true);s.onerror=()=>finish(false);
       speechSynthesis.speak(s);
     };
@@ -279,30 +280,13 @@ function clearErr(el){
   if(e)e.remove();el.classList.remove("bad");
 }
 function validate(){
+  /* Nothing is compulsory. Only a completely empty form is stopped. */
   document.querySelectorAll(".err").forEach(e=>e.remove());
   document.querySelectorAll(".bad").forEach(e=>e.classList.remove("bad"));
-  const f=$("f"),bad=[],v=n=>f.elements[n]&&f.elements[n].value.trim();
-  const fail=(name,key)=>bad.push([f.elements[name],key]);
-  if(!$("course").value)bad.push([$("course"),"v_required"]);
-  for(const [k,,req] of F.text){
-    const val=v(k);
-    if(req&&!val){fail(k,"v_required");continue}
-    if(!val)continue;
-    if(k=="name"&&val.length<2)fail(k,"v_required");
-    if(k=="phone"&&(!/^[0-9+\-\s()]+$/.test(val)||val.replace(/\D/g,"").length<7||val.replace(/\D/g,"").length>15))fail(k,"v_phone");
-    if(k=="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val))fail(k,"v_email");
-    if(k=="building"&&!F.buildings.some(b=>b.toLowerCase()==val.toLowerCase()))fail(k,"v_list");
-  }
-  const amt=v("dsy_amount");
-  if(amt&&!(Number(amt)>0))fail("dsy_amount","v_amount");
-  for(const k of Object.keys(F.ratings))if(!f.querySelector(`[name=${k}]:checked`))bad.push([f.querySelector(`[name=${k}]`).closest("fieldset"),"v_rating"]);
-  bad.forEach(([el,key])=>setErr(el,key));
-  if(bad.length){
-    $("msg").textContent=F.alerts.v_fix[L];
-    const first=bad[0][0];first.scrollIntoView({behavior:"smooth",block:"center"});
-    if(first.focus&&first.tagName!="FIELDSET")first.focus({preventScroll:true});
-  }else $("msg").textContent="";
-  return !bad.length;
+  const f=$("f");
+  const filled=$("course").value||blob||[...f.elements].some(e=>e.name&&e.name!="course"&&e.name!="voice_lang"&&((e.type=="radio"||e.type=="checkbox")?e.checked:e.value&&e.value.trim()));
+  $("msg").textContent=filled?"":F.alerts.v_empty[L];
+  return !!filled;
 }
 $("f").addEventListener("input",ev=>{if(ev.target.name&&ev.target.id!="building")clearErr(ev.target)});
 $("f").addEventListener("change",ev=>{if(ev.target.type=="radio")clearErr(ev.target.closest("fieldset")||ev.target);else if(ev.target.id=="course")clearErr(ev.target)});
@@ -316,7 +300,7 @@ function success(){
   $("msg").textContent="";$("f").hidden=true;$("done").hidden=false;
   scrollTo({top:0,behavior:"smooth"});
   try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}
-  beep(1);stopSpeech();playClip(F.ui.thanks[L],run);
+  stopSpeech();
 }
 $("again").onclick=()=>{$("done").hidden=true;$("f").hidden=false;stopSpeech();scrollTo({top:0})};
 $("f").onsubmit=async ev=>{
@@ -344,7 +328,9 @@ $("f").onsubmit=async ev=>{
   $("send").disabled=false;label.textContent=F.ui.send[L];
 };
 fetch("/api/form").then(r=>r.json()).then(d=>{
-  F=d;build();
+  F=d;LC=F.languages.map(g=>g.code);
+  $("lang").innerHTML=F.languages.map((g,i)=>g.enabled||PREVIEW?`<option value="${i}">${g.name}</option>`:"").join("");
+  build();
   $("vlang").onchange=()=>vTouched=true;
   applyCourse();
   translate();

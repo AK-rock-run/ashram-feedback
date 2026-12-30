@@ -29,7 +29,7 @@ responses = Table(
     Column("id", String(32), primary_key=True),
     Column("created", String(19)),
     Column("course", String(100)),
-    Column("lang", String(5)),
+    Column("lang", String(8)),
     Column("answers", Text),
     Column("audio", String(60)),
 )
@@ -54,6 +54,19 @@ status = Table(
     Column("response_id", String(32), primary_key=True),
     Column("state", String(12)),
 )
+# Staff work on each response: stars, seva calls and HR notes (set from /admin/work).
+followup = Table(
+    "followup", meta,
+    Column("response_id", String(32), primary_key=True),
+    Column("starred", Integer, default=0),
+    Column("call_state", String(12)),   # "", called, noanswer, again, done
+    Column("calls", Integer, default=0),
+    Column("last_called", String(10)),
+    Column("next_call", String(10)),
+    Column("hrms", String(100)),
+    Column("link_shared", String(3)),   # "", yes, no
+    Column("note", Text),
+)
 meta.create_all(engine)
 
 
@@ -68,7 +81,8 @@ COURSE_GROUP = {c: g["group"] for g in COURSE_GROUPS for c in g["items"]}
 BUILDINGS = load("buildings.json")
 BUILDING_BY_KEY = {b.casefold(): b for b in BUILDINGS}
 EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]{2,}")
-LANGS = ["en", "hi", "kn", "ta", "te"]
+LANGUAGES = load("languages.json")
+LANGS = [x["code"] for x in LANGUAGES]
 TEXT = {k: (required, label[0]) for k, _, required, label in FORM["text"] + FORM["dsy"]}
 REMARKS = [f"{k}_remark" for k in FORM["ratings"]] + ["feedback", "skill_other", "program_other"]
 LABELS = {f"{k}_remark": label[0] + " - comment" for k, label in FORM["ratings"].items()}
@@ -96,33 +110,22 @@ def home():
 
 @app.get("/api/form")
 def form_definition():
-    return {**FORM, "courses": COURSES, "course_groups": COURSE_GROUPS, "buildings": BUILDINGS}
+    return {**FORM, "courses": COURSES, "course_groups": COURSE_GROUPS, "buildings": BUILDINGS, "languages": LANGUAGES}
 
 
 def clean(raw):
-    """Keep only known fields, with length limits. Raises ValueError if invalid."""
+    """Keep only known fields, with length limits. Nothing is compulsory; raises ValueError only for tampered data."""
     data = json.loads(raw)
     out = {k: str(data.get(k, "")).strip()[:100] for k in TEXT}
-    if any(required and not out[k] for k, (required, _) in TEXT.items()):
-        raise ValueError("missing field")
-    if len(out["name"]) < 2:
-        raise ValueError("name too short")
-    digits = re.sub(r"\D", "", out["phone"])
-    if not re.fullmatch(r"[0-9+\-\s()]+", out["phone"]) or not 7 <= len(digits) <= 15:
-        raise ValueError("bad phone number")
-    if not EMAIL.fullmatch(out["email"]):
-        raise ValueError("bad e-mail")
-    if out["building"].casefold() not in BUILDING_BY_KEY:
-        raise ValueError("building not in list")
-    out["building"] = BUILDING_BY_KEY[out["building"].casefold()]
-    if out.get("dsy_amount") and not (re.fullmatch(r"\d+(\.\d+)?", out["dsy_amount"]) and float(out["dsy_amount"]) > 0):
-        raise ValueError("bad amount")
+    out["building"] = BUILDING_BY_KEY.get(out["building"].casefold(), out["building"])  # list spelling if it matches
     out.update({k: str(data.get(k, "")).strip()[:2000] for k in REMARKS})
     out["voice_lang"] = data.get("voice_lang") if data.get("voice_lang") in LANGS else ""
     for k in FORM["ratings"]:
-        out[k] = data[k]
-        if type(out[k]) is not int or not 1 <= out[k] <= 5:
+        if data.get(k) in (None, ""):
+            continue
+        if type(data[k]) is not int or not 1 <= data[k] <= 5:
             raise ValueError("bad rating")
+        out[k] = data[k]
     for k, allowed in CHOICES.items():
         picked = data.get(k, [])
         if not set(picked) <= set(allowed):
@@ -133,15 +136,18 @@ def clean(raw):
 
 @app.post("/api/feedback")
 async def submit(
-    course: str = Form(...),
+    course: str = Form(""),
     lang: str = Form(...),
     answers: str = Form(...),
     audio: UploadFile | None = File(None),
 ):
     try:
-        if course not in COURSES or lang not in LANGS:
+        if (course and course not in COURSES) or lang not in LANGS:
             raise ValueError("bad course or language")
         values = clean(answers)
+        if not (course or audio or any(v for k, v in values.items() if k != "voice_lang")):
+            raise ValueError("empty form")
+        course = course or "Not given"
     except (ValueError, TypeError, KeyError, AttributeError):
         raise HTTPException(400, "Invalid form data")
 
@@ -182,7 +188,8 @@ def english(answers):
     """(label, value) pairs for every filled answer."""
     pairs = [(label, answers[k]) for k, (_, label) in TEXT.items() if answers.get(k)]
     for k, label in FORM["ratings"].items():
-        pairs.append((label[0], FORM["scale"][5 - answers[k]][0]))
+        if isinstance(answers.get(k), int) and 1 <= answers[k] <= 5:
+            pairs.append((label[0], FORM["scale"][5 - answers[k]][0]))
         if answers.get(f"{k}_remark"):
             pairs.append((label[0] + " - comment", answers[f"{k}_remark"]))
     for k, allowed in CHOICES.items():
@@ -195,6 +202,7 @@ def english(answers):
     return pairs
 
 
+RECALL_DAYS = int(os.getenv("SEVA_RECALL_DAYS", "15"))
 STATES = {"new": "New", "progress": "In progress", "done": "Done"}
 PUBLIC_URL = os.getenv("PUBLIC_URL", "")
 RKEYS = list(FORM["ratings"])
@@ -207,6 +215,20 @@ def bname(a):
     return re.sub(r"\s+", " ", a.get("building", "")).strip()
 
 
+def tname(a):
+    return re.sub(r"\s+", " ", a.get("teacher", "")).strip()
+
+
+def all_teachers():
+    with engine.connect() as db:
+        names = {}
+        for (raw,) in db.execute(select(responses.c.answers)):
+            name = tname(json.loads(raw))
+            if name:
+                names.setdefault(name.casefold(), [name, 0])[1] += 1
+    return sorted(names.values(), key=lambda x: (-x[1], x[0].casefold()))
+
+
 def low_rated(a):
     return any(isinstance(a.get(k), int) and a[k] <= 2 for k in RKEYS)
 
@@ -216,11 +238,11 @@ def mean(values):
     return sum(values) / len(values) if values else None
 
 
-def filters_from(course="", state="", building="", start="", end="", low=""):
+def filters_from(course="", state="", building="", start="", end="", low="", teacher=""):
     return {
         "course": course if course in COURSES else "", "state": state if state in STATES else "",
         "building": building[:100], "start": start if DATE.fullmatch(start) else "",
-        "end": end if DATE.fullmatch(end) else "", "low": "1" if low else "",
+        "end": end if DATE.fullmatch(end) else "", "low": "1" if low else "", "teacher": teacher[:100],
     }
 
 
@@ -240,6 +262,9 @@ def fetch(f):
         if f["building"]:
             want = f["building"].casefold()
             rows = [r for r in rows if bname(json.loads(r["answers"])).casefold() == want]
+        if f["teacher"]:
+            want = f["teacher"].casefold()
+            rows = [r for r in rows if tname(json.loads(r["answers"])).casefold() == want]
         if f["low"]:
             rows = [r for r in rows if low_rated(json.loads(r["answers"]))]
         ids = [r["id"] for r in rows]
@@ -431,8 +456,8 @@ document.querySelectorAll('svg.lc').forEach(svg=>{
 
 
 @app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(admin)])
-def dashboard(course: str = "", state: str = "", building: str = "", start: str = "", end: str = "", low: str = ""):
-    f = filters_from(course, state, building, start, end, low)
+def dashboard(course: str = "", state: str = "", building: str = "", start: str = "", end: str = "", low: str = "", teacher: str = ""):
+    f = filters_from(course, state, building, start, end, low, teacher)
     rows, found, job_by_id, states = fetch(f)
     e = html.escape
     parsed = [(r, json.loads(r["answers"])) for r in rows]
@@ -456,10 +481,15 @@ def dashboard(course: str = "", state: str = "", building: str = "", start: str 
     for r, a in parsed:
         by_b.setdefault(bname(a) or "(not given)", []).append(a)
         by_c.setdefault(r["course"], []).append(a)
+    by_t = {}
+    for r, a in parsed:
+        if tname(a):
+            by_t.setdefault(tname(a), []).append(a)
     by_g = {}
     for r, a in parsed:
         by_g.setdefault(COURSE_GROUP.get(r["course"], "Other"), []).append(a)
-    tables = group_table("By program group", by_g) + group_table("By course", by_c, 30) + group_table("By building", by_b, 25)
+    tables = (group_table("By program group", by_g) + group_table("By course", by_c, 30)
+              + group_table("By teacher", by_t, 25) + group_table("By building", by_b, 25))
 
     # trends over time
     mode = bucket_mode(rows)
@@ -547,14 +577,17 @@ def dashboard(course: str = "", state: str = "", building: str = "", start: str 
     building_opts = opt([("", "All buildings")] + [(n, f"{n} ({c})") for n, c in all_buildings()], next(
         (n for n, _ in all_buildings() if n.casefold() == f["building"].casefold()), ""))
     state_opts = opt([("", "Any status")] + list(STATES.items()), f["state"])
+    teacher_opts = opt([("", "All teachers")] + [(n, f"{n} ({c})") for n, c in all_teachers()], next(
+        (n for n, _ in all_teachers() if n.casefold() == f["teacher"].casefold()), ""))
     export = "/admin/export.csv?" + urlencode(f)
     return (
         "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>Feedback dashboard</title><link rel='icon' href='/static/logo.jpg'>"
         f"<style>{CSS}</style><div class='band'><div class='wrap'><img src='/static/logo.jpg' alt=''><h1>Feedback dashboard</h1>"
-        f"<nav><a href='{e(export)}'>Download for Excel (CSV)</a><a href='/admin/qr'>QR code to print</a></nav></div></div><main>"
+        f"<nav><a href='{e(export)}'>Download for Excel (CSV)</a><a href='/admin/work'>Staff work</a><a href='/admin/qr'>QR code to print</a></nav></div></div><main>"
         "<form class='card filters'>"
         f"<label>Course<select name='course'>{course_opts}</select></label>"
+        f"<label>Teacher<select name='teacher'>{teacher_opts}</select></label>"
         f"<label>Building<select name='building'>{building_opts}</select></label>"
         f"<label>Status<select name='state'>{state_opts}</select></label>"
         f"<label>From<input type='date' name='start' value='{e(f['start'])}'></label>"
@@ -579,8 +612,8 @@ def cell(value):
 
 
 @app.get("/admin/export.csv", dependencies=[Depends(admin)])
-def export(course: str = "", state: str = "", building: str = "", start: str = "", end: str = "", low: str = ""):
-    rows, found, _, states = fetch(filters_from(course, state, building, start, end, low))
+def export(course: str = "", state: str = "", building: str = "", start: str = "", end: str = "", low: str = "", teacher: str = ""):
+    rows, found, _, states = fetch(filters_from(course, state, building, start, end, low, teacher))
     out = io.StringIO()
     writer = csv.writer(out)
     names = lambda key, a, allowed: "; ".join(allowed[v][0] for v in a.get(key, []) if v in allowed)
@@ -648,3 +681,182 @@ def qr_page(request: Request, url: str = ""):
         "<details><summary>QR codes for a single course (not needed: people choose their course on the form)</summary>"
         f"<div class='g'>{cards}</div></details>"
     )
+
+
+# ---------------------------------------------------------------- staff work view
+CALL_STATES = {"": "Not called yet", "called": "Called", "noanswer": "No answer", "again": "Call again", "done": "Finished"}
+TABS = {"attention": "Needs attention", "praise": "Praise", "seva": "Seva calls", "due": "Calls due"}
+
+
+def wants_seva(a):
+    return bool(a.get("willing"))
+
+
+def comments(r_id, a, found):
+    """Everything written or spoken, in English where available."""
+    out = []
+    for k in REMARKS:
+        if a.get(k):
+            out.append(found.get(r_id, {}).get(k, (a[k], a[k]))[1])
+    if "voice" in found.get(r_id, {}):
+        out.append(found[r_id]["voice"][1])
+    return [t for t in out if t and t.strip()]
+
+
+def classify(r, a, found, fu):
+    """Which staff lists a response belongs to."""
+    tags = set()
+    why = []
+    if "suicidal" in a.get("had", []):
+        tags.add("attention"); why.append("ticked suicidal tendency - call with care, helpline 14416")
+    if low_rated(a):
+        tags.add("attention"); why.append("low rating")
+    avg = mean([a.get(k) for k in RKEYS])
+    if fu.get("starred"):
+        tags.add("praise")
+    elif avg and avg >= 4.5 and comments(r["id"], a, found):
+        tags.add("praise"); why.append("very high rating with a comment")
+    if wants_seva(a):
+        tags.add("seva")
+        today = datetime.now().strftime("%Y-%m-%d")
+        st = fu.get("call_state") or ""
+        if st == "again" or (st in ("called", "noanswer") and (fu.get("next_call") or "9999") <= today) or (not st and False):
+            tags.add("due")
+    return tags, why
+
+
+@app.post("/admin/work/save", dependencies=[Depends(admin)])
+def work_save(id: str = Form(...), tab: str = Form("attention"), starred: str = Form(""), call_state: str = Form(""),
+              next_call: str = Form(""), hrms: str = Form(""), link_shared: str = Form(""), note: str = Form("")):
+    if call_state not in CALL_STATES:
+        raise HTTPException(400)
+    today = datetime.now().strftime("%Y-%m-%d")
+    with engine.begin() as db:
+        old = db.execute(select(followup).where(followup.c.response_id == id)).mappings().first() or {}
+        calls = old.get("calls") or 0
+        last = old.get("last_called") or ""
+        if call_state in ("called", "noanswer") and call_state != (old.get("call_state") or ""):
+            calls += 1; last = today
+        if call_state in ("called", "noanswer") and not DATE.fullmatch(next_call):
+            next_call = (datetime.now() + timedelta(days=RECALL_DAYS if call_state == "called" else 2)).strftime("%Y-%m-%d")
+        if call_state in ("", "done"):
+            next_call = ""
+        db.execute(delete(followup).where(followup.c.response_id == id))
+        db.execute(followup.insert().values(
+            response_id=id, starred=1 if starred else 0, call_state=call_state, calls=calls, last_called=last,
+            next_call=next_call if DATE.fullmatch(next_call) else "", hrms=hrms[:100],
+            link_shared=link_shared if link_shared in ("yes", "no") else "", note=note[:2000]))
+    return RedirectResponse(f"/admin/work?tab={tab if tab in TABS else 'attention'}#r{id}", status_code=303)
+
+
+def work_rows():
+    f = filters_from()
+    rows, found, _, _ = fetch(f)
+    with engine.connect() as db:
+        fus = {x["response_id"]: dict(x) for x in db.execute(select(followup)).mappings()}
+    out = []
+    for r in rows:
+        a = json.loads(r["answers"])
+        fu = fus.get(r["id"], {})
+        tags, why = classify(r, a, found, fu)
+        out.append((r, a, fu, tags, why, found))
+    return out
+
+
+def phone_links(p):
+    digits = re.sub(r"\D", "", p or "")
+    if len(digits) < 7:
+        return html.escape(p or "")
+    wa = digits if len(digits) > 10 else "91" + digits
+    return (f"{html.escape(p)} <a href='tel:{html.escape(p.strip())}'>Call</a> "
+            f"<a href='https://wa.me/{wa}' target='_blank' rel='noopener'>WhatsApp</a>")
+
+
+@app.get("/admin/work", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def work(tab: str = "attention", course: str = ""):
+    if tab not in TABS:
+        tab = "attention"
+    e = html.escape
+    data = work_rows()
+    if course in COURSES:
+        data = [d for d in data if d[0]["course"] == course]
+    counts = {t: sum(t in d[3] for d in data) for t in TABS}
+    # the seva list shows people not yet finished; the first calls come before re-calls
+    mine = [d for d in data if tab in d[3]]
+    if tab == "seva":
+        mine = [d for d in mine if (d[2].get("call_state") or "") != "done"]
+        mine.sort(key=lambda d: (bool(d[2].get("call_state")), d[0]["created"]))
+    elif tab == "due":
+        mine.sort(key=lambda d: d[2].get("next_call") or "")
+    elif tab == "attention":
+        mine = [d for d in mine if (d[2].get("call_state") or "") != "done"]
+    today = datetime.now().strftime("%Y-%m-%d")
+    cards = ""
+    for r, a, fu, tags, why, found in mine:
+        cm = comments(r["id"], a, found)
+        skills = ", ".join(FORM["skills"][k][0] for k in a.get("skills", []) if k in FORM["skills"])
+        if a.get("skill_other"):
+            skills += (", " if skills else "") + a["skill_other"]
+        ratings = " ".join(f"{e(SHORT[k])} {a[k]}" for k in RKEYS if isinstance(a.get(k), int))
+        sel = lambda cur: "".join(f"<option value='{k}'{' selected' if k == cur else ''}>{v}</option>" for k, v in CALL_STATES.items())
+        yn = lambda cur: "".join(f"<option value='{k}'{' selected' if k == cur else ''}>{v}</option>" for k, v in [("", "-"), ("yes", "Yes"), ("no", "No")])
+        nc = fu.get("next_call") or ""
+        due = " <b class='warn'>due</b>" if nc and nc <= today else ""
+        cards += (
+            f"<div class='card' id='r{r['id']}'><b>{e(a.get('name') or 'No name')}</b> "
+            f"<span class='pill'>{e(r['course'])}</span> <span class='pill'>{r['created'][:10]}</span> "
+            f"{'<span class=\'pill low\'>' + e('; '.join(why)) + '</span>' if why and tab in ('attention','praise') else ''}"
+            f"<p>{phone_links(a.get('phone', ''))} {e(a.get('email', ''))} | {e(bname(a))} {e(a.get('room', ''))} | UID {e(a.get('uid', ''))}</p>"
+            f"{'<p>Ratings: ' + ratings + '</p>' if ratings else ''}"
+            f"{'<p>Skills: ' + e(skills) + '</p>' if skills and tab in ('seva', 'due') else ''}"
+            f"{''.join('<blockquote>' + e(t) + '</blockquote>' for t in cm)}"
+            f"{'<p>Calls so far: ' + str(fu.get('calls') or 0) + ', last ' + e(fu.get('last_called') or '-') + ', next ' + e(nc or '-') + due + '</p>' if tab in ('seva', 'due') else ''}"
+            f"<form method='post' action='/admin/work/save' class='filters'><input type='hidden' name='id' value='{r['id']}'><input type='hidden' name='tab' value='{tab}'>"
+            f"<label class='chk'><input type='checkbox' name='starred' value='1'{' checked' if fu.get('starred') else ''}>Star (praise)</label>"
+            f"<label>Call status<select name='call_state'>{sel(fu.get('call_state') or '')}</select></label>"
+            f"<label>Call again on<input type='date' name='next_call' value='{e(nc)}'></label>"
+            f"<label>HRMS profile<input name='hrms' value='{e(fu.get('hrms') or '')}' maxlength='100'></label>"
+            f"<label>Link shared<select name='link_shared'>{yn(fu.get('link_shared') or '')}</select></label>"
+            f"<label>Staff note<input name='note' value='{e(fu.get('note') or '')}' size='34' maxlength='2000'></label>"
+            "<button>Save</button></form></div>"
+        )
+    tabs = "".join(
+        f"<a href='/admin/work?tab={t}' style='padding:8px 14px;border-radius:99px;text-decoration:none;"
+        f"{'background:var(--dark);color:#fff' if t == tab else 'background:#fff;border:1px solid var(--line)'}'>{n} ({counts[t]})</a>"
+        for t, n in TABS.items())
+    help_ = {
+        "attention": "Low ratings and anyone who ticked suicidal tendency. Call them, then set the status to Finished.",
+        "praise": "Very high ratings with a comment, plus anything you star. Staff can pick quotes from here.",
+        "seva": f"People who said they would like to do seva. After a call, set Called: the next call is set {RECALL_DAYS} days later.",
+        "due": "Seva people whose next call date has come, or who were marked Call again.",
+    }[tab]
+    return (
+        "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>Staff work</title><link rel='icon' href='/static/logo.jpg'>"
+        f"<style>{CSS}</style><div class='band'><div class='wrap'><img src='/static/logo.jpg' alt=''><h1>Staff work</h1>"
+        f"<nav><a href='/admin'>Dashboard</a><a href='/admin/work/export.csv?tab={tab}'>Download this list</a></nav></div></div><main>"
+        f"<p style='display:flex;gap:8px;flex-wrap:wrap'>{tabs}</p><p>{e(help_)}</p>"
+        f"{cards or '<p>Nobody here right now.</p>'}</main>"
+    )
+
+
+@app.get("/admin/work/export.csv", dependencies=[Depends(admin)])
+def work_export(tab: str = "attention"):
+    if tab not in TABS:
+        tab = "attention"
+    out = io.StringIO()
+    out.write("\ufeff")
+    w = csv.writer(out)
+    w.writerow(["Date", "Course", "Name", "Phone", "UID", "Email", "Building", "Why listed", "Comments", "Skills", "Call status",
+                "Calls", "Last called", "Next call", "HRMS profile", "Link shared", "Staff note"])
+    for r, a, fu, tags, why, found in work_rows():
+        if tab not in tags:
+            continue
+        skills = ", ".join(FORM["skills"][k][0] for k in a.get("skills", []) if k in FORM["skills"])
+        w.writerow([cell(x) for x in [
+            r["created"], r["course"], a.get("name", ""), a.get("phone", ""), a.get("uid", ""), a.get("email", ""), bname(a),
+            "; ".join(why), " | ".join(comments(r["id"], a, found)), skills, CALL_STATES.get(fu.get("call_state") or "", ""),
+            fu.get("calls") or 0, fu.get("last_called") or "", fu.get("next_call") or "", fu.get("hrms") or "",
+            fu.get("link_shared") or "", fu.get("note") or ""]])
+    return Response(out.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename=staff-{tab}.csv"})
