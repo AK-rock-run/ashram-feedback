@@ -43,7 +43,6 @@ button:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 #send{width:100%;background:var(--dark);border-color:var(--dark);color:#fff;font-weight:600;padding:14px;font-size:1.05rem}
 #send:hover{background:#17506a}
 #send:disabled{opacity:.6}
-#help{border-left:4px solid #b91c1c;padding:8px 12px;background:#fef2f2}
 #lang{width:auto;margin:0;flex:none}
 .spk{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;margin-left:8px;border-radius:50%;vertical-align:middle;flex:none;color:var(--dark);border-color:var(--line)}
 .spk svg{width:18px;height:18px;fill:currentColor}
@@ -110,11 +109,11 @@ function label(g,k){
   return F[g][k][L];
 }
 function build(){
-  const details=`<label class="f"><span class="t">${u("course")}</span><select name="course" id="course"><option value=""></option>${F.course_groups.map(g=>`<optgroup label="${esc(g.group)}">${g.items.map(c=>`<option>${esc(c)}</option>`).join("")}</optgroup>`).join("")}</select>${sp("u:course")}</label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
+  const details=`<label class="f"><span class="t">${u("course")}</span><select name="course" id="course"><option value=""></option>${F.course_groups.map(g=>`<optgroup data-gn="${esc(g.group)}" label="${esc(g.group)}">${g.items.map(c=>`<option value="${esc(c)}" data-cn="${esc(c)}">${esc(c)}</option>`).join("")}</optgroup>`).join("")}</select>${sp("u:course")}</label>`+F.text.map((x,i)=>field(x,"text",i)).join("");
   const ratings=Object.keys(F.ratings).map(k=>set(tr("ratings",k),`<div class="scale">${F.scale.map((s,i)=>`<label><input type="radio" name="${k}" value="${5-i}"><span data-g="scale" data-k="${i}"></span></label>`).join("")}</div>`+area(k+"_remark",u("remarks"),"u:remarks"),"ratings:"+k+","+toks("scale",F.scale.map((_,i)=>i)))).join("");
   const feedback=`<textarea name="feedback" id="feedback" rows="5" maxlength="2000"></textarea><label class="f"><span class="t">${u("voice_lang")}</span><select name="voice_lang" id="vlang">${F.languages.map((g,i)=>g.enabled||PREVIEW?`<option value="${g.code}">${g.name}</option>`:"").join("")}</select>${sp("u:voice_lang,u:voice_hint")}</label><p>${u("voice_hint")}</p><p class="vrow"><button type="button" id="rec"></button><span id="timer"></span></p><p id="vstate" role="status"></p><div id="saved" hidden><audio id="play" controls></audio><button type="button" id="del"></button></div>`;
   const issues=Object.keys(F.issues);
-  const program=set(tr("q","had"),checks("had",issues,"issues"),"q:had,"+toks("issues",issues))+set(tr("q","reduced"),checks("reduced",issues,"issues"),"q:reduced,"+toks("issues",issues))+`<p id="help" hidden>${u("help")}</p>`;
+  const program=set(tr("q","had"),checks("had",issues,"issues"),"q:had,"+toks("issues",issues))+set(tr("q","reduced"),checks("reduced",issues,"issues"),"q:reduced,"+toks("issues",issues));
   const seva=`<div class="checks"><label><input type="checkbox" name="willing" value="yes">${tr("q","willing")}${sp("q:willing")}</label></div><br>`+set(tr("q","skills"),checks("skills",Object.keys(F.skills),"skills")+`<input name="skill_other" maxlength="200">`,"q:skills,"+toks("skills",Object.keys(F.skills)));
   const donation=`<p>${u("contribute")}${sp("u:contribute")}</p>`+F.donations.map((d,i)=>set(tr("don",i),checks("donations",Object.keys(d[1]),"item"),"don:"+i+","+toks("item",Object.keys(d[1])))).join("")+`<p><b>${u("or")}</b></p>`+F.dsy.map((x,i)=>field(x,"dsy",i)).join("");
   const programs=set(tr("q","programs"),checks("programs",Object.keys(F.programs),"programs")+`<input name="program_other" maxlength="200">`,"q:programs,"+toks("programs",Object.keys(F.programs)));
@@ -129,6 +128,8 @@ function translate(){
   document.querySelectorAll("[data-u]").forEach(e=>e.textContent=F.ui[e.dataset.u][L]);
   document.querySelectorAll("[data-g]").forEach(e=>e.textContent=label(e.dataset.g,e.dataset.k));
   $("course").options[0].textContent=F.ui.choose[L];
+  document.querySelectorAll("#course option[data-cn]").forEach(o=>{const t=F.course_names[o.dataset.cn];o.textContent=t?t[L]:o.dataset.cn});
+  document.querySelectorAll("#course optgroup[data-gn]").forEach(o=>{const t=F.group_names[o.dataset.gn];o.label=t?t[L]:o.dataset.gn});
   document.querySelectorAll("[data-a]").forEach(e=>e.textContent=F.alerts[e.dataset.a][L]);
   document.querySelectorAll(".err[data-ek]").forEach(e=>e.textContent=F.alerts[e.dataset.ek][L]);
   if($("building"))$("building").placeholder=F.alerts.search[L];
@@ -238,7 +239,6 @@ async function record(){
   translate();
 }
 $("lang").onchange=()=>{stopSpeech();translate()};
-$("f").onchange=()=>{$("help").hidden=!$("f").querySelector('[name=had][value=suicidal]').checked};
 /* Building: type to search, must pick from the list. */
 function setupBuilding(){
   const inp=$("building"),box=$("blist");let act=-1,items=[];
@@ -296,7 +296,7 @@ function applyCourse(){
   if(c&&F.courses.includes(c))$("course").value=c;
 }
 function success(){
-  $("f").reset();vTouched=false;clearVoice();$("help").hidden=true;applyCourse();
+  $("f").reset();vTouched=false;clearVoice();applyCourse();
   $("msg").textContent="";$("f").hidden=true;$("done").hidden=false;
   scrollTo({top:0,behavior:"smooth"});
   try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}

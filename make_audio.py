@@ -87,7 +87,7 @@ def all_texts():
                 walk(x)
         elif isinstance(node, dict):
             for key, x in node.items():
-                if key not in ("voice_ui", "alerts"):  # button and alert texts: not questions, no read-aloud needed
+                if key not in ("voice_ui", "alerts", "course_names", "group_names"):  # button and alert texts: not questions, no read-aloud needed
                     walk(x)
 
     walk(json.loads((BASE / "form.json").read_text(encoding="utf-8")))

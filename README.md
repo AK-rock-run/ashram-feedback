@@ -78,6 +78,9 @@ Seva calls (people who said yes to seva) and Calls due. Each person has Call and
 "link shared" and a staff note. Marking "Called" sets the next call `SEVA_RECALL_DAYS` days later (default 15, set in `/etc/feedback.env`).
 Each list downloads as CSV.
 
+## Course names
+Course and group names are stored in English (that is what staff see and what is saved). Participants see them in their language: `course_names` and `group_names` in form.json, corrected through the same review CSVs. A new course needs its English name in `courses.json` and an entry in `course_names`.
+
 ## Languages
 `languages.json` lists every language: code, name, `enabled`, the IndicTrans2 code, script range, the word for rupees and the read-aloud voices.
 Malayalam (`ml`) is `enabled: false` until a native speaker has checked it. To preview it, open the form with `?preview=1`.
